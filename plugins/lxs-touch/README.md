@@ -2,17 +2,22 @@
 
 ## Introduction
 
-This plugin supports firmware updates for the LX Semicon SW42101 and SW47702 touch controllers. It
-communicates over the HID RAW interface (hidraw). Both speak SWIP.
+This plugin supports firmware updates for the LX Semicon SW42101, SW47702 and SW47706 touch
+controllers. It communicates over the HID RAW interface (hidraw). The SW42101 and SW47702 speak
+SWIP, the SW47706 speaks LXSIP, which has the same HID framing and another register map (see
+below). The SW47707 is the same IC as the SW47706 in another package and uses the same class, but
+the quirk file does not offer it to the plugin until it has a section for its PID.
 
 ### Protocol Modes
 
 - **SWIP (Software In-Protocol)**: Normal touch operation mode. Version and panel information can be queried.
 - **DFUP (Device Firmware Upgrade Protocol)**: Bootloader mode dedicated to firmware updates.
+- **LXSIP (LX Semicon Interface Protocol)**: Normal touch operation mode of the SW47706/SW47707.
 
 ### Firmware Update Flow
 
-This is the flow of the SW42101. The SW47702 differs in a few steps (see below).
+This is the flow of SWIP. The SW47702 differs in a few steps, and LXSIP has a flow of its own (see
+below).
 
 1. **Setup**: On device connection, check the protocol mode and read version and panel information.
 2. **Detach** (SWIP): Switch from SWIP mode to DFUP mode (`REG_CTRL_SETTER`, mode=`0x02`) and wait
@@ -49,11 +54,13 @@ device class handles each one with `GType`. A new PID needs a section of its own
 | `0x1FD2` | `0x5010` | SW42101 | `FuLxsTouchDevice`        |
 | `0x1FD2` | `0xB011` | SW42101 | `FuLxsTouchDevice`        |
 | `0x29BD` | `0x9082` | SW47702 | `FuLxsTouchSw47702Device` |
+| `0x29BD` | `0x9086` | SW47706 | `FuLxsTouchLxsipDevice`   |
 
-The SW47702 keeps its VID and PID when it is in the bootloader, so one quirk section covers both
-modes of the IC. The protocol name read from the device tells the modes apart (`DFUP` or `SWIP`),
-and a device that was left in the bootloader, for example by an interrupted update, is found like
-any other and is not switched again. The SW42101 is listed with a second PID.
+The SW47702 and the SW47706 keep their VID and PID when they are in the bootloader, so one quirk
+section covers both modes of the IC. The protocol name read from the device tells the modes apart
+(`DFUP` for SWIP, `DFUPA1`, `DFUPA2` and `DFUPB` for LXSIP), and a device that was left in the
+bootloader, for example by an interrupted update, is found like any other and is not switched
+again. The SW42101 is listed with a second PID.
 
 A class verifies the protocol when the device is opened and declines a device that speaks another
 one, so a wrong `GType` in the quirk file is reported when the device is opened.
@@ -87,6 +94,54 @@ Selected by its quirk section (`GType = FuLxsTouchSw47702Device`). Differences f
 - The PID is `0x9082` in the bootloader too, there is no other PID to wait for or to look for when
   the device is switched, and a device that is found in the bootloader starts with the write.
 
+## SW47706 and SW47707 (LXSIP)
+
+The SW47706 (VID `0x29BD`, PID `0x9086`) and the SW47707 are the same IC in two packages. LXSIP
+reads and writes registers in the same HID reports as SWIP, only the register map is another one.
+The PID is `0x9086` in the bootloader too, and the switch to DFUP needs no reconnect.
+The protocol name is read at `0x0160`: `LXSIP` while the application is running, and `DFUPA1`,
+`DFUPA2` or `DFUPB` in the bootloader. A device whose name is none of these is declined, which is
+how the plugin tells LXSIP and SWIP devices apart.
+
+| Register | Name                                                 |
+|----------|------------------------------------------------------|
+| `0x0130` | Version: boot, application and config                |
+| `0x0160` | Protocol name, protocol version, VID and PID         |
+| `0x0202` | Ready status, `0xA0` when the device is ready        |
+| `0x0210` | Mode: `0` normal, `2` DFUP, `4` watchdog reset       |
+| `0x0602` | Flash IAP control: address, size, status and command |
+| `0x6010` | SRAM buffer for one 4KB block                        |
+
+Firmware update flow:
+
+1. **Detach**: Write mode `2` to `0x0210`, wait until the device is ready, give the bootloader
+   500ms and poll the protocol name until it is `DFUP*`. The engine does not attach a device that
+   could not be detached, so a device that was switched and does not get there is reset.
+2. **Write**: Enter IAP mode (command `0x05`, status `0x11`). Then for every 4KB block: stage the
+   data in the SRAM buffer 48 bytes at a time, and write it to flash (command `0x07`, status
+   `0x13`). A block is written up to three times in total: the first write and two more if it
+   fails. Exit IAP mode (command `0x06`, with the address and size of the last block), which
+   verifies the image: the status is `0x16` to `0x1A` for success, and `0x21` to `0x26` for a
+   failure.
+3. **Attach**: Write mode `4` to reset the device. The engine attaches the device after a failed
+   update too, so the device does not stay in the bootloader. The device is given 3 seconds to
+   settle.
+
+Every command is followed by polling the ready status, as the status of the command is only valid
+when the device is ready.
+
+| Type               | Size                    | Flash offset |
+|--------------------|-------------------------|--------------|
+| Application-only   | up to 112KB (`0x1C000`) | `0x3000`     |
+| Boot + Application | 124KB (`0x1F000`)       | `0x0000`     |
+
+The last block of an image is written with the size that is left, like the vendor's tool does.
+The released application images are 112KB, which makes 28 blocks from `0x3000` to the end of flash.
+
+The IC has two application banks. One update writes one bank, like the vendor's tool does:
+writing the same application to the second bank (a second pass after the reset) and forcing the
+bank that is written or loaded are not supported.
+
 ## Version Format
 
 The device version used for update comparison consists of three application fields
@@ -109,14 +164,17 @@ fixed so that this is the numeric comparison: `0F.01` is older than `10.01`, whi
 for `f.1` and `10.1`. The `release` version of the metainfo has to be written like the device
 reports it, `06.03` and not `6.3`, and `LVFS::VersionFormat` is `plain`.
 
+The LXSIP devices (SW47706 and SW47707) report the major and minor version of the application
+in the same way, `{app_major}.{app_minor}`, for example `00.10`.
+
 The bootloader version is stored separately via `fu_device_set_version_bootloader()`
 and is not included in upgrade/downgrade comparisons. This prevents false downgrade
 detection when the boot firmware is updated independently of the application firmware.
-It is written in the format of the device, `01.04` for SW47702.
+It is written in the format of the device, `01.04` for SW47702 and the LXSIP devices.
 
 A bootloader without an application reads the application version as `0xFF`. That would be the
 highest version, so the update would be refused as a downgrade. The version of such a device is
-the lowest one instead: `00.00` for SW47702, `0000.0000.0000` for SW42101
+the lowest one instead: `00.00` for SW47702 and the LXSIP devices, `0000.0000.0000` for SW42101
 when all of its three fields are `0xFF`. The bootloader version is not set (or cleared) if it is `0xFF`.
 
 ## Communication Protocol
