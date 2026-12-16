@@ -14,6 +14,8 @@ plugin_builtin_lxs_touch = static_library(
     'fu-lxs-touch-hid-device.c',
     'fu-lxs-touch-device.c',
     'fu-lxs-touch-firmware.c',
+    'fu-lxs-touch-lxsip-device.c',
+    'fu-lxs-touch-lxsip-firmware.c',
     'fu-lxs-touch-sw47702-device.c',
     'fu-lxs-touch-sw47702-firmware.c',
   ],

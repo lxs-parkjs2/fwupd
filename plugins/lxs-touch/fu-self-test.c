@@ -8,6 +8,8 @@
 
 #include "fu-lxs-touch-device.h"
 #include "fu-lxs-touch-firmware.h"
+#include "fu-lxs-touch-lxsip-device.h"
+#include "fu-lxs-touch-lxsip-firmware.h"
 #include "fu-lxs-touch-sw47702-device.h"
 #include "fu-lxs-touch-sw47702-firmware.h"
 
@@ -83,6 +85,56 @@ fu_lxs_touch_sw47702_firmware_func(void)
 }
 
 static void
+fu_lxs_touch_lxsip_firmware_func(void)
+{
+	g_autoptr(FuFirmware) fw_full = NULL;
+	g_autoptr(FuFirmware) fw_app = NULL;
+	g_autoptr(FuFirmware) fw_small = NULL;
+	g_autoptr(FuFirmware) fw_swip = NULL;
+	g_autoptr(FuFirmware) fw_big = NULL;
+	g_autoptr(FuFirmware) fw_empty = NULL;
+	g_autoptr(GError) error_swip = NULL;
+	g_autoptr(GError) error_big = NULL;
+	g_autoptr(GError) error_empty = NULL;
+	g_autoptr(GError) error = NULL;
+
+	/* boot + app: written from flash address 0 */
+	fw_full = fu_lxs_touch_test_parse(FU_TYPE_LXS_TOUCH_LXSIP_FIRMWARE, 0x1F000, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(fw_full);
+	g_assert_cmphex(fu_lxs_touch_firmware_get_offset(FU_LXS_TOUCH_FIRMWARE(fw_full)), ==, 0x0);
+
+	/* app only, the size of the released images: the 12KB bootloader is skipped */
+	fw_app = fu_lxs_touch_test_parse(FU_TYPE_LXS_TOUCH_LXSIP_FIRMWARE, 0x1C000, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(fw_app);
+	g_assert_cmphex(fu_lxs_touch_firmware_get_offset(FU_LXS_TOUCH_FIRMWARE(fw_app)),
+			==,
+			0x3000);
+	fw_small = fu_lxs_touch_test_parse(FU_TYPE_LXS_TOUCH_LXSIP_FIRMWARE, 0x1000, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(fw_small);
+	g_assert_cmphex(fu_lxs_touch_firmware_get_offset(FU_LXS_TOUCH_FIRMWARE(fw_small)),
+			==,
+			0x3000);
+
+	/* the 128KB image of a SWIP IC does not fit: this flash is 124KB */
+	fw_swip = fu_lxs_touch_test_parse(FU_TYPE_LXS_TOUCH_LXSIP_FIRMWARE, 0x20000, &error_swip);
+	g_assert_error(error_swip, FWUPD_ERROR, FWUPD_ERROR_INVALID_FILE);
+	g_assert_null(fw_swip);
+
+	/* app that would overflow the flash */
+	fw_big = fu_lxs_touch_test_parse(FU_TYPE_LXS_TOUCH_LXSIP_FIRMWARE, 0x1C001, &error_big);
+	g_assert_error(error_big, FWUPD_ERROR, FWUPD_ERROR_INVALID_FILE);
+	g_assert_null(fw_big);
+
+	/* nothing to write */
+	fw_empty = fu_lxs_touch_test_parse(FU_TYPE_LXS_TOUCH_LXSIP_FIRMWARE, 0x0, &error_empty);
+	g_assert_nonnull(error_empty);
+	g_assert_null(fw_empty);
+}
+
+static void
 fu_lxs_touch_device_defaults_func(void)
 {
 	g_autoptr(FuDevice) dev_sw47702 = NULL;
@@ -121,6 +173,7 @@ main(int argc, char **argv)
 	g_test_init(&argc, &argv, NULL);
 	g_test_add_func("/lxs-touch/firmware", fu_lxs_touch_firmware_func);
 	g_test_add_func("/lxs-touch/sw47702/firmware", fu_lxs_touch_sw47702_firmware_func);
+	g_test_add_func("/lxs-touch/lxsip/firmware", fu_lxs_touch_lxsip_firmware_func);
 	g_test_add_func("/lxs-touch/device/defaults", fu_lxs_touch_device_defaults_func);
 	return g_test_run();
 }

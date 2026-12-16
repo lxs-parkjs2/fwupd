@@ -36,3 +36,12 @@ GType = FuLxsTouchSw47702Device
 Name = Touch (SW47702)
 FirmwareSizeMin = 0x1000
 FirmwareSizeMax = 0x20000
+
+# LXS Touch - SW47706 (LXSIP), the SW47707 is the same IC in another package
+# The PID is the same in the bootloader (DFUPA1, DFUPA2 and DFUPB), so there is no section for a boot mode
+[HIDRAW\VEN_29BD&DEV_9086]
+Plugin = lxs_touch
+GType = FuLxsTouchLxsipDevice
+Name = Touch (SW47706)
+FirmwareSizeMin = 0x1000
+FirmwareSizeMax = 0x1F000

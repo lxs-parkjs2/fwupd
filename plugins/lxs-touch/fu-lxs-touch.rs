@@ -132,3 +132,93 @@ struct FuStructLxsTouchFlashIapCmd {
     status: u8,
     cmd: FuLxsTouchCmd,
 }
+
+/* LXSIP protocol register addresses */
+enum FuLxsTouchLxsipReg {
+    InfoVersion     = 0x0130,
+    InfoInterface   = 0x0160,
+    CtrlGetter      = 0x0202,
+    CtrlSetter      = 0x0210,
+    FlashIapCtrl    = 0x0602,
+    ParameterBuffer = 0x6010,
+}
+
+// Protocol Modes, written to CtrlSetter
+#[repr(u8)]
+enum FuLxsTouchLxsipMode {
+    Normal = 0x00,
+    Diag = 0x01,
+    Dfup = 0x02,
+    Parameter = 0x03,
+    WatchdogReset = 0x04,
+}
+
+// Flash IAP Commands
+#[repr(u8)]
+enum FuLxsTouchLxsipCmd {
+    EnterIap = 0x05,
+    ExitIap = 0x06,
+    Flash_4kbUpdate = 0x07,
+}
+
+// Flash IAP status codes, the result of the last command is read back from FlashIapCtrl
+#[derive(ToString)]
+#[repr(u8)]
+enum FuLxsTouchLxsipStatus {
+    IapEnterSuccess = 0x11,
+    Iap_4kWriteSuccess = 0x13,
+    IapTotalCodeSuccess = 0x16,
+    Iap_1stAppConfigSuccess = 0x17,
+    Iap_1stConfigOnlySuccess = 0x18,
+    Iap_2ndAppConfigSuccess = 0x19,
+    Iap_2ndConfigOnlySuccess = 0x1A,
+    IapMagicCodeFail = 0x21,
+    IapBootUpdateFail = 0x22,
+    Iap_1stAppUpdateFail = 0x23,
+    Iap_1stConfigUpdateFail = 0x24,
+    Iap_2ndAppUpdateFail = 0x25,
+    Iap_2ndConfigUpdateFail = 0x26,
+}
+
+#[derive(Parse)]
+#[repr(C, packed)]
+struct FuStructLxsTouchLxsipInterface {
+    protocol_name: [char; 8], // "LXSIP", or "DFUPA1", "DFUPA2" and "DFUPB" in the bootloader
+    protocol_minor: u8,
+    protocol_major: u8,
+    i2c_vid: u16le,
+    i2c_pid: u16le,
+    hid_desc_addr: u16le,
+}
+
+#[derive(Parse)]
+#[repr(C, packed)]
+struct FuStructLxsTouchLxsipVersion {
+    boot_minor: u8,
+    boot_major: u8,
+    app_minor: u8,
+    app_major: u8,
+    config_set_minor: u8,
+    config_set_major: u8,
+    config_minor: u8,
+    config_major: u8,
+}
+
+#[derive(Parse)]
+#[repr(C, packed)]
+struct FuStructLxsTouchLxsipGetter {
+    ready_status: FuLxsTouchReadyStatus,
+    update_result_status: u8,
+    fw_main_status: u8,
+    fw_sub_status: u8,
+    reserved: [u8; 10],
+}
+
+#[derive(New, Parse)]
+#[repr(C, packed)]
+struct FuStructLxsTouchLxsipIapCmd {
+    addr: u32le,
+    size: u16le,
+    status: u8,
+    cmd: FuLxsTouchLxsipCmd,
+}

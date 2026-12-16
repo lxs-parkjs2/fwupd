@@ -19,7 +19,7 @@ struct _FuLxsTouchHidDeviceClass {
 	FuHidrawDeviceClass parent_class;
 };
 
-/* register access */
+/* register access, shared by the SWIP and LXSIP protocols */
 gboolean
 fu_lxs_touch_hid_device_write(FuLxsTouchHidDevice *self,
 			      guint16 reg,
